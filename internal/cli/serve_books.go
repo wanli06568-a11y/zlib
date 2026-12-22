@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/heartleo/zlib/internal/config"
 	"github.com/heartleo/zlib/internal/server"
@@ -466,6 +465,10 @@ func (p webPreferences) prepareDelivery(target string) (webDelivery, string) {
 
 func (send webDelivery) deliver(w http.ResponseWriter, r *http.Request, file string) {
 	if err := send(r.Context(), file); err != nil {
+		if errors.Is(err, weread.ErrImportUnconfirmed) {
+			server.Fail(w, 502, "weread_unconfirmed")
+			return
+		}
 		server.Fail(w, 502, "delivery_failed")
 		return
 	}
@@ -596,9 +599,8 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 }
 
 type webQR struct {
-	client  *weread.Client
-	code    weread.QRCode
-	expires time.Time
+	client *weread.Client
+	code   weread.QRCode
 }
 
 func (p webPreferences) weReadClient(opts ...weread.Option) *weread.Client {
@@ -613,24 +615,41 @@ func (a *webApp) weRead(w http.ResponseWriter, r *http.Request) {
 	defer a.qrMu.Unlock()
 	switch r.PathValue("action") {
 	case "start":
-		creds, _ := config.LoadWeRead()
-		c := a.snapshot().weReadClient(weread.WithCredentials(weread.Credentials{DeviceID: creds.DeviceID}))
+		c := a.snapshot().weReadClient()
 		qr, err := c.RequestQRCode(r.Context())
 		if err != nil {
-			webError(w, err)
+			server.Fail(w, 502, "weread_login_failed")
 			return
 		}
-		a.qr = &webQR{c, qr, time.Now().Add(4 * time.Minute)}
+		a.qr = &webQR{c, qr}
 		server.JSON(w, map[string]string{"url": qr.URL})
 	case "confirm":
-		q := a.qr
-		a.qr = nil
-		if q == nil || time.Now().After(q.expires) {
-			server.Fail(w, 400, "invalid_input")
+		var input struct{ OTP string }
+		if !server.Read(w, r, &input) {
 			return
 		}
-		if _, err := finishWeReadLogin(r.Context(), q.client, q.code, func() {}); err != nil {
-			webError(w, err)
+		q := a.qr
+		a.qr = nil
+		if q == nil {
+			server.Fail(w, 410, "weread_expired")
+			return
+		}
+		if _, err := finishWeReadLogin(r.Context(), q.client, q.code, input.OTP); err != nil {
+			switch {
+			case errors.Is(err, weread.ErrOTPRequired):
+				a.qr = q
+				result := map[string]bool{"needsCode": true}
+				if errors.Is(err, weread.ErrOTPMismatch) {
+					result["incorrect"] = true
+				}
+				server.JSON(w, result)
+			case errors.Is(err, weread.ErrQRExpired):
+				server.Fail(w, 410, "weread_expired")
+			case errors.Is(err, weread.ErrQRDeclined):
+				server.Fail(w, 409, "weread_declined")
+			default:
+				server.Fail(w, 502, "weread_login_failed")
+			}
 			return
 		}
 		server.JSON(w, true)

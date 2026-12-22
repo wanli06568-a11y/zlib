@@ -128,7 +128,7 @@ zlib config network proxy --json
 | `ZLIB_SERVE_PORT` | Local port for [`zlib serve`](web.md#start-without-docker). Set `0` for a free port. An explicit `--port` or `--addr` takes precedence. | `18766` |
 | `ZLIB_PROXY` | HTTP, HTTPS or SOCKS proxy URL for Z-Library, and for online metadata lookups and cover downloads (`zlib meta --fetch`, `/meta`) | Standard `HTTP_PROXY` / `HTTPS_PROXY` environment settings |
 | `ZLIB_DOWNLOAD_DIR` | Download destination when `--dir` is omitted | Current directory |
-| `ZLIB_SEARCH_EXTENSIONS` | Default TUI and CLI search extensions, separated by commas | Unset (any format) |
+| `ZLIB_SEARCH_EXTENSIONS` | Default TUI and CLI book search extensions, separated by commas | Unset (any format) |
 | `ZLIB_DOWNLOAD_RETRIES` | Retries for interrupted downloads and HTTP 502/503/504 | `3` |
 | `ZLIB_THEME` | Override the saved terminal theme | Saved preference |
 | `ZLIB_SMTP_PWD` | SMTP password for Kindle delivery | Unset |
@@ -238,7 +238,7 @@ These files live under `~/.config/zlib/`:
 | `session.json` | Login cookies and domain |
 | `config.json` | Theme and last successful login email |
 | `kindle.json` | Kindle recipient, sender and SMTP server settings |
-| `weread.json` | WeRead login tokens, device ID and nickname from `zlib weread login` |
+| `weread.json` | WeRead web session cookies and nickname from `zlib weread login` |
 
 Login does not save your password. Session cookies provide account access, so
 keep `session.json` and exported Cookie files private. The Kindle configuration

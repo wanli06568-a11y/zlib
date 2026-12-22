@@ -60,10 +60,12 @@ function Action({
   title,
   confirm,
   run,
+  disabled,
 }: {
   title: string;
   confirm?: string;
   run: () => Promise<unknown>;
+  disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -84,7 +86,7 @@ function Action({
       <Button
         type="button"
         variant={confirm ? "danger" : "outline"}
-        disabled={busy}
+        disabled={busy || disabled}
         aria-haspopup={confirm ? "dialog" : undefined}
         onClick={() => (confirm ? setOpen(true) : perform())}
       >
@@ -377,7 +379,38 @@ function Security() {
 
 function WeRead({ connected }: { connected: boolean }) {
   const t = useT();
-  const [url, set] = useState("");
+  const [url, setURL] = useState("");
+  const [otp, setOTP] = useState<string | null>(null);
+  const [incorrect, setIncorrect] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  function reset() {
+    setURL("");
+    setOTP(null);
+    setIncorrect(false);
+  }
+
+  async function confirmLogin() {
+    setConfirming(true);
+    try {
+      const result = await api<true | { needsCode: true; incorrect?: boolean }>(
+        "weread/confirm",
+        otp === null ? {} : { otp: otp.trim() },
+      );
+      if (result === true) {
+        reset();
+      } else {
+        setOTP("");
+        setIncorrect(!!result.incorrect);
+      }
+    } catch (error) {
+      reset();
+      throw error;
+    } finally {
+      setConfirming(false);
+    }
+  }
+
   return (
     <>
       {connected ? (
@@ -393,9 +426,11 @@ function WeRead({ connected }: { connected: boolean }) {
         <>
           <Action
             title={t("Get login QR code", "获取登录二维码")}
-            run={async () =>
-              set((await api<{ url: string }>("weread/start", {})).url)
-            }
+            disabled={confirming}
+            run={async () => {
+              reset();
+              setURL((await api<{ url: string }>("weread/start", {})).url);
+            }}
           />
           {url && (
             <>
@@ -412,9 +447,32 @@ function WeRead({ connected }: { connected: boolean }) {
                   "请使用微信扫码并在手机确认。",
                 )}
               </p>
+              {otp !== null && (
+                <label>
+                  {t("Verification code on your phone", "手机上显示的验证码")}
+                  <input
+                    type="password"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    value={otp}
+                    disabled={confirming}
+                    aria-invalid={incorrect}
+                    onChange={(event) => {
+                      setIncorrect(false);
+                      setOTP(event.target.value);
+                    }}
+                  />
+                </label>
+              )}
+              {incorrect && (
+                <p role="alert">
+                  {t("Incorrect code. Try again.", "验证码错误，请重新输入。")}
+                </p>
+              )}
               <Action
                 title={t("Finish authorization", "完成授权")}
-                run={() => api("weread/confirm", {})}
+                disabled={otp !== null && !otp.trim()}
+                run={confirmLogin}
               />
             </>
           )}
